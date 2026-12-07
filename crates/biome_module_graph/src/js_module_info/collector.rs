@@ -714,6 +714,46 @@ impl JsModuleInfoCollector {
                     .or_insert_with(|| JsExport::Own(JsOwnExport::Binding(child_binding.range)));
             }
         }
+
+        // Same-name function overloads in the namespace merge into a single
+        // overloaded symbol. The child bindings above keep the first
+        // declaration, which would export only the leading signature, so point
+        // the export at the set's last binding, the one that carries the merged
+        // overload set after type inference.
+        let mut namespace_scopes = Vec::new();
+        for candidate in &self.bindings {
+            if candidate.name == binding.name
+                && candidate.scope_id == binding.scope_id
+                && candidate.declaration_kind.declares_namespace()
+                && let Some(declaration) = self
+                    .semantic_model
+                    .as_binding_by_range(candidate.range)
+                    .and_then(|candidate| candidate.tree().declaration())
+                    .and_then(|declaration| TsModuleDeclaration::cast(declaration.into_syntax()))
+            {
+                let scope_id = self.semantic_model.scope(declaration.syntax()).id();
+                if !namespace_scopes.contains(&scope_id) {
+                    namespace_scopes.push(scope_id);
+                }
+            }
+        }
+
+        for scope_id in namespace_scopes {
+            for set in self.semantic_model.scope_from_id(scope_id).overload_sets() {
+                let Some(representative) = set.last() else {
+                    continue;
+                };
+                let data = &self.bindings[representative.index()];
+                if let Some(JsExport::Own(JsOwnExport::Binding(range))) =
+                    exports.get_mut(&data.name)
+                    && set
+                        .iter()
+                        .any(|id| self.bindings[id.index()].range == *range)
+                {
+                    *range = data.range;
+                }
+            }
+        }
     }
 
     fn collect_exports_from(
@@ -1058,6 +1098,7 @@ impl JsModuleInfo {
         named_type_ids.dedup();
         let namespace_members = collect_namespace_members(
             &semantic_model,
+            &collector.bindings,
             &finalised.raw_types,
             &finalised.raw_binding_types,
         );
@@ -1098,6 +1139,7 @@ impl JsModuleInfo {
 /// See [`JsModuleInfoInner::namespace_members`] for the ordering contract.
 fn collect_namespace_members(
     semantic_model: &SemanticModel,
+    bindings: &[JsBindingData],
     raw_types: &[RawTypeData],
     raw_binding_types: &FxHashMap<TextRange, TypeReference>,
 ) -> FxHashMap<TypeId, Box<[NamespaceMember]>> {
@@ -1123,7 +1165,8 @@ fn collect_namespace_members(
         };
 
         let entry = members.entry(*type_id).or_default();
-        for member in semantic_model.scope(declaration.syntax()).bindings() {
+        let scope = semantic_model.scope(declaration.syntax());
+        for member in scope.bindings() {
             let Ok(name) = member.tree().name_token() else {
                 continue;
             };
@@ -1131,6 +1174,24 @@ fn collect_namespace_members(
                 name: name.token_text_trimmed().into(),
                 range: member.range(),
             });
+        }
+
+        // Same-name function overloads in the namespace merge into a single
+        // overloaded symbol. The scope's bindings keep the first declaration,
+        // which would expose only the leading signature, so the namespace member
+        // must point at the set's last binding, the one that carries the merged
+        // overload set after type inference.
+        for set in scope.overload_sets() {
+            let Some(representative) = set.last() else {
+                continue;
+            };
+            let data = &bindings[representative.index()];
+            if let Some(existing) = entry.iter_mut().find(|member| {
+                set.iter()
+                    .any(|id| bindings[id.index()].range == member.range)
+            }) {
+                existing.range = data.range;
+            }
         }
     }
 
