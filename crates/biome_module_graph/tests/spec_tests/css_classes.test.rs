@@ -119,6 +119,35 @@ fn test_transitive_css_import_chain() {
 }
 
 #[test]
+fn test_class_referenced_in_transitive_js_importer() {
+    let (_, db) = graph(
+        &[("/src/styles.css", ".direct{} .transitive{}")],
+        &[
+            (
+                "/src/child.tsx",
+                "import './styles.css'; export const Child=()=> <div className=\"direct\"/>;",
+            ),
+            (
+                "/src/main.tsx",
+                "import { Child } from './child'; export const Parent=()=> <div className=\"transitive\"><Child/></div>;",
+            ),
+        ],
+    );
+    let module = db
+        .module_for_path(Utf8Path::new("/src/styles.css"))
+        .unwrap();
+    assert!(
+        transitive_importers_of(&db, module)
+            .iter()
+            .any(|path| path.as_path() == Utf8Path::new("/src/main.tsx"))
+    );
+    assert!(is_class_referenced_by_importers(
+        &db,
+        SymbolFromModuleInfo::new(&db, "transitive", module)
+    ));
+}
+
+#[test]
 fn test_single_entry_point_with_nested_css_imports() {
     let (_, db) = graph(
         &[

@@ -135,11 +135,13 @@ pub fn css_classes_for_module(db: &dyn ModuleDb, module: ModuleInfo) -> Vec<CssC
     results
 }
 
-/// Returns all files that transitively import `path` (through CSS `@import`
-/// chains and HTML `<link>` references).
+/// Returns all files that transitively import `path` through CSS `@import`
+/// chains, HTML `<link>` references, and JavaScript imports.
 ///
 /// The returned set includes only JS/HTML files (potential class consumers),
-/// not intermediate CSS files.
+/// not intermediate CSS files. JavaScript and HTML importers are followed as
+/// well, so a class referenced in a module that reaches the stylesheet through
+/// another component is still recognized.
 #[salsa::tracked(returns(deref))]
 pub fn transitive_importers_of(db: &dyn ModuleDb, module: ModuleInfo) -> Vec<Utf8PathBuf> {
     let mut result = Vec::new();
@@ -161,6 +163,7 @@ pub fn transitive_importers_of(db: &dyn ModuleDb, module: ModuleInfo) -> Vec<Utf
             match owner.kind(db) {
                 ModuleInfoKind::Js(_) | ModuleInfoKind::Html(_) => {
                     result.push(file_path.to_path_buf());
+                    queue.push_back(file_path.to_path_buf());
                 }
                 ModuleInfoKind::Css(_) => {
                     queue.push_back(file_path.to_path_buf());

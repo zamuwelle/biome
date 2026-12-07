@@ -1,0 +1,11 @@
+/* should not generate diagnostics */
+
+/* .direct is referenced in child.tsx, which imports this stylesheet. */
+.direct {
+	color: red;
+}
+
+/* .transitive is referenced in main.tsx, which imports child.tsx. */
+.transitive {
+	color: blue;
+}
