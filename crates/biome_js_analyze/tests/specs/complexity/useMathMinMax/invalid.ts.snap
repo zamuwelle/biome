@@ -40,6 +40,15 @@ function nonNullNumber(a, b) {
     return a! > b ? a! : b;
 }
 
+function destructuredNumbers(props: { a: number; b: number }) {
+    const { a, b } = props;
+    return a > b ? a : b;
+}
+
+function memberNumbers(props: { a: number; b: number }) {
+    return props.a > props.b ? props.a : props.b;
+}
+
 ```
 
 # Diagnostics
@@ -242,6 +251,57 @@ invalid.ts:34:12 lint/complexity/useMathMinMax  FIXABLE  ━━━━━━━�
        34 │ + ····return·Math.max(a!·,·b);
     35 35 │   }
     36 36 │   
+  
+
+```
+
+```
+invalid.ts:39:12 lint/complexity/useMathMinMax  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This ternary is selecting the larger of the same two operands, which can be simplified.
+  
+    37 │ function destructuredNumbers(props: { a: number; b: number }) {
+    38 │     const { a, b } = props;
+  > 39 │     return a > b ? a : b;
+       │            ^^^^^^^^^^^^^
+    40 │ }
+    41 │ 
+  
+  i Dedicated min/max functions like Math.max() are clearer and more concise for this purpose.
+  
+  i Unsafe fix: Use Math.max() instead.
+  
+    37 37 │   function destructuredNumbers(props: { a: number; b: number }) {
+    38 38 │       const { a, b } = props;
+    39    │ - ····return·a·>·b·?·a·:·b;
+       39 │ + ····return·Math.max(a·,·b);
+    40 40 │   }
+    41 41 │   
+  
+
+```
+
+```
+invalid.ts:43:12 lint/complexity/useMathMinMax  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This ternary is selecting the larger of the same two operands, which can be simplified.
+  
+    42 │ function memberNumbers(props: { a: number; b: number }) {
+  > 43 │     return props.a > props.b ? props.a : props.b;
+       │            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    44 │ }
+    45 │ 
+  
+  i Dedicated min/max functions like Math.max() are clearer and more concise for this purpose.
+  
+  i Unsafe fix: Use Math.max() instead.
+  
+    41 41 │   
+    42 42 │   function memberNumbers(props: { a: number; b: number }) {
+    43    │ - ····return·props.a·>·props.b·?·props.a·:·props.b;
+       43 │ + ····return·Math.max(props.a·,·props.b);
+    44 44 │   }
+    45 45 │   
   
 
 ```

@@ -33,3 +33,12 @@ function numericAngleAssertion(a, b) {
 function nonNullNumber(a, b) {
     return a! > b ? a! : b;
 }
+
+function destructuredNumbers(props: { a: number; b: number }) {
+    const { a, b } = props;
+    return a > b ? a : b;
+}
+
+function memberNumbers(props: { a: number; b: number }) {
+    return props.a > props.b ? props.a : props.b;
+}

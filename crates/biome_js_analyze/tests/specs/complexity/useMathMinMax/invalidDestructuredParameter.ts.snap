@@ -1,0 +1,39 @@
+---
+source: crates/biome_js_analyze/tests/spec_tests.rs
+expression: invalidDestructuredParameter.ts
+---
+# Input
+```ts
+/* should generate diagnostics */
+export function paramPattern({ a, b }: { a: number; b: number }): number {
+    return a > b ? a : b;
+}
+
+```
+
+# Diagnostics
+```
+invalidDestructuredParameter.ts:3:12 lint/complexity/useMathMinMax  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This ternary is selecting the larger of the same two operands, which can be simplified.
+  
+    1 │ /* should generate diagnostics */
+    2 │ export function paramPattern({ a, b }: { a: number; b: number }): number {
+  > 3 │     return a > b ? a : b;
+      │            ^^^^^^^^^^^^^
+    4 │ }
+    5 │ 
+  
+  i Dedicated min/max functions like Math.max() are clearer and more concise for this purpose.
+  
+  i Unsafe fix: Use Math.max() instead.
+  
+    1 1 │   /* should generate diagnostics */
+    2 2 │   export function paramPattern({ a, b }: { a: number; b: number }): number {
+    3   │ - ····return·a·>·b·?·a·:·b;
+      3 │ + ····return·Math.max(a·,·b);
+    4 4 │   }
+    5 5 │   
+  
+
+```

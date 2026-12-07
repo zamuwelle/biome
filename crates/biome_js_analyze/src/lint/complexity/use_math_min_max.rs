@@ -11,12 +11,14 @@ use biome_js_syntax::{
     AnyJsFunction, AnyJsMemberExpression, AnyTsType, JsArrayExpression, JsAssignmentExpression,
     JsBigintLiteralExpression, JsBinaryOperator, JsCallArgumentList, JsCallArguments,
     JsCallExpression, JsConditionalExpression, JsFormalParameter, JsIdentifierExpression,
-    JsImportCallExpression, JsInitializerClause, JsLanguage, JsNewExpression, JsParameterList,
-    JsParameters, JsPostUpdateExpression, JsPreUpdateExpression, JsReferenceIdentifier,
-    JsSyntaxNode, JsSyntaxToken, JsUnaryExpression, JsUnaryOperator, JsVariableDeclarator,
-    WalkEvent, binding_ext::AnyJsBindingDeclaration,
+    JsImportCallExpression, JsInitializerClause, JsLanguage, JsNewExpression,
+    JsObjectBindingPattern, JsParameterList, JsParameters, JsPostUpdateExpression,
+    JsPreUpdateExpression, JsReferenceIdentifier, JsSyntaxNode, JsSyntaxToken, JsUnaryExpression,
+    JsUnaryOperator, JsVariableDeclarator, WalkEvent, binding_ext::AnyJsBindingDeclaration,
 };
-use biome_rowan::{AstNode, AstSeparatedList, BatchMutationExt, SyntaxKindSet, SyntaxTriviaPiece};
+use biome_rowan::{
+    AstNode, AstNodeList, AstSeparatedList, BatchMutationExt, SyntaxKindSet, SyntaxTriviaPiece,
+};
 use biome_rule_options::use_math_min_max::UseMathMinMaxOptions;
 
 declare_lint_rule! {
@@ -78,6 +80,8 @@ impl Rule for UseMathMinMax {
             || has_unsupported_operand(model, &comparison.right)
             || has_unsupported_identifier_operand(model, &comparison.left).unwrap_or(false)
             || has_unsupported_identifier_operand(model, &comparison.right).unwrap_or(false)
+            || has_unsupported_member_operand(model, &comparison.left).unwrap_or(false)
+            || has_unsupported_member_operand(model, &comparison.right).unwrap_or(false)
             || has_non_numeric_reduce_parameter(&comparison.left, model).unwrap_or(false)
             || has_non_numeric_reduce_parameter(&comparison.right, model).unwrap_or(false)
             || has_shadowed_math(model, conditional)
@@ -808,22 +812,132 @@ fn has_unsupported_identifier_operand(
         }
         _ => None,
     };
+    let property_annotation = object_pattern_property_type(model, &declaration);
+    let pattern_default_is_non_numeric = is_non_numeric_initializer(model, pattern_default);
 
     Some(
         match declaration
             .parent_binding_pattern_declaration()
             .unwrap_or(declaration)
         {
-            AnyJsBindingDeclaration::JsFormalParameter(parameter) => {
-                parameter_has_unsupported_metadata(model, &parameter)
-                    || is_non_numeric_initializer(model, pattern_default)
-            }
+            AnyJsBindingDeclaration::JsFormalParameter(parameter) => property_annotation
+                .map_or_else(
+                    || {
+                        parameter_has_unsupported_metadata(model, &parameter)
+                            || pattern_default_is_non_numeric
+                    },
+                    |annotation| {
+                        !is_supported_numeric_annotation(&annotation)
+                            || pattern_default_is_non_numeric
+                    },
+                ),
             AnyJsBindingDeclaration::JsVariableDeclarator(declarator) => {
-                declarator_has_unsupported_metadata(model, &declarator)
+                property_annotation.map_or_else(
+                    || declarator_has_unsupported_metadata(model, &declarator),
+                    |annotation| !is_supported_numeric_annotation(&annotation),
+                )
             }
             _ => false,
         },
     )
+}
+
+/// Returns the annotation of a binding declared by an object pattern, looked up in the object type
+/// annotation of the parameter or of the variable used as initializer.
+///
+/// Nested patterns are ignored so that only properties directly declared by the annotated object
+/// type are resolved.
+fn object_pattern_property_type(
+    model: &SemanticModel,
+    declaration: &AnyJsBindingDeclaration,
+) -> Option<AnyTsType> {
+    let property_name = match declaration {
+        AnyJsBindingDeclaration::JsObjectBindingPatternShorthandProperty(property) => property
+            .identifier()
+            .ok()?
+            .as_js_identifier_binding()?
+            .name_token()
+            .ok()?,
+        AnyJsBindingDeclaration::JsObjectBindingPatternProperty(property) => property
+            .member()
+            .ok()?
+            .as_js_literal_member_name()?
+            .value()
+            .ok()?,
+        _ => return None,
+    };
+    let object_pattern = declaration
+        .syntax()
+        .ancestors()
+        .find_map(JsObjectBindingPattern::cast)?;
+    let parent = object_pattern.syntax().parent()?;
+    let annotation = if let Some(parameter) = JsFormalParameter::cast(parent.clone()) {
+        parameter.type_annotation()?.ty().ok()?
+    } else {
+        let declarator = JsVariableDeclarator::cast(parent)?;
+        let initializer = declarator.initializer()?.expression().ok()?;
+        let reference = initializer
+            .omit_parentheses()
+            .as_js_identifier_expression()?
+            .name()
+            .ok()?;
+        let binding = model.binding(&reference)?;
+        declaration_type_annotation(&binding.tree().declaration()?)?
+    };
+
+    object_type_property(&annotation, property_name.text_trimmed())
+}
+
+/// Returns the type annotation of a parameter or variable binding.
+fn declaration_type_annotation(declaration: &AnyJsBindingDeclaration) -> Option<AnyTsType> {
+    match declaration {
+        AnyJsBindingDeclaration::JsFormalParameter(parameter) => {
+            parameter.type_annotation()?.ty().ok()
+        }
+        AnyJsBindingDeclaration::JsVariableDeclarator(declarator) => declarator
+            .variable_annotation()?
+            .as_ts_type_annotation()?
+            .ty()
+            .ok(),
+        _ => None,
+    }
+}
+
+/// Looks up a property annotation in an explicit object type literal.
+fn object_type_property(annotation: &AnyTsType, name: &str) -> Option<AnyTsType> {
+    annotation
+        .as_ts_object_type()?
+        .members()
+        .iter()
+        .find_map(|member| {
+            let member = member.as_ts_property_signature_type_member()?;
+            let member_name = member
+                .name()
+                .ok()?
+                .as_js_literal_member_name()?
+                .value()
+                .ok()?;
+            (member_name.text_trimmed() == name)
+                .then(|| member.type_annotation()?.ty().ok())
+                .flatten()
+        })
+}
+
+/// Checks whether a member expression reads a property whose annotation is not numeric.
+fn has_unsupported_member_operand(
+    model: &SemanticModel,
+    expression: &AnyJsExpression,
+) -> Option<bool> {
+    let expression = unwrap_expression(expression.clone())?;
+    let member = AnyJsMemberExpression::cast_ref(expression.syntax())?;
+    let name = member.member_name()?;
+    let object = member.object().ok()?.omit_parentheses();
+    let reference = object.as_js_identifier_expression()?.name().ok()?;
+    let binding = model.binding(&reference)?;
+    let annotation = declaration_type_annotation(&binding.tree().declaration()?)?;
+    let property = object_type_property(&annotation, name.text())?;
+
+    Some(!is_supported_numeric_annotation(&property))
 }
 
 /// Returns `true` when a parameter's annotation or default value suggests that it should not be
