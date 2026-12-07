@@ -31,3 +31,9 @@ type PhoneNumber = number | null | undefined;
 type NonNullablePhoneNumber = PhoneNumber & {};
 
 function consumeNonNullableValue<T extends {}>(value: T) {}
+
+function noUndefined<T extends {} | null>(_: T) {}
+
+function noNull<T extends {} | undefined>(_: T) {}
+
+type NonNullishIntersection<T> = T & ({} | null);

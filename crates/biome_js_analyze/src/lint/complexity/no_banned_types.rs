@@ -6,10 +6,12 @@ use biome_console::markup;
 use biome_diagnostics::Severity;
 use biome_js_factory::make;
 use biome_js_syntax::{
-    JsReferenceIdentifier, JsSyntaxKind, TextRange, TsIntersectionTypeElementList, TsObjectType,
-    TsReferenceType, TsTypeConstraintClause,
+    AnyTsType, JsReferenceIdentifier, JsSyntaxKind, TextRange, TsObjectType, TsReferenceType,
+    TsUnionType,
 };
-use biome_rowan::{AstNode, AstNodeList, BatchMutationExt, declare_node_union};
+use biome_rowan::{
+    AstNode, AstNodeList, AstSeparatedList, BatchMutationExt, declare_node_union,
+};
 use biome_rule_options::no_banned_types::NoBannedTypesOptions;
 
 use crate::JsRuleAction;
@@ -73,6 +75,17 @@ declare_lint_rule! {
     ///     assert(x != null);
     /// }
     /// ```
+    ///
+    /// A union narrows away a single nullish type, so `{} | null` and `{} | undefined` are also
+    /// allowed in a constraint:
+    ///
+    /// ```ts
+    /// function notNull<T extends {} | null>(x: T) {}
+    /// function notUndefined<T extends {} | undefined>(x: T) {}
+    /// ```
+    ///
+    /// A union that contains both `null` and `undefined` doesn't narrow the type, so `{}` is still
+    /// reported there.
     ///
     /// 2. In a type intersection to narrow a type to its non-nullable equivalent type:
     ///
@@ -192,10 +205,7 @@ impl Rule for NoBannedTypes {
                 // type NonNull<T> = T & {}
                 // ```
                 if ts_object_type.members().is_empty()
-                    && (ts_object_type.parent::<TsTypeConstraintClause>().is_none()
-                        && ts_object_type
-                            .parent::<TsIntersectionTypeElementList>()
-                            .is_none())
+                    && !is_empty_object_exempt(ts_object_type)
                 {
                     return Some(State {
                         banned_type: BannedType::EmptyObject,
@@ -263,6 +273,63 @@ impl Rule for NoBannedTypes {
             markup! { "Use '"{suggested_type}"' instead." }.to_owned(),
             mutation,
         ))
+    }
+}
+
+/// Returns `true` when the empty object type narrows away `null` or `undefined`
+/// through a type constraint or an intersection.
+///
+/// A union member is exempt in the same positions, except when the union also
+/// combines both `null` and `undefined`, as in `{} | null | undefined`, which
+/// does not narrow the type.
+fn is_empty_object_exempt(ts_object_type: &TsObjectType) -> bool {
+    let mut ancestor = ts_object_type.syntax().parent();
+    while let Some(node) = ancestor {
+        match node.kind() {
+            JsSyntaxKind::TS_PARENTHESIZED_TYPE => {
+                ancestor = node.parent();
+            }
+            JsSyntaxKind::TS_TYPE_CONSTRAINT_CLAUSE
+            | JsSyntaxKind::TS_INTERSECTION_TYPE_ELEMENT_LIST => return true,
+            JsSyntaxKind::TS_UNION_TYPE_VARIANT_LIST => {
+                let Some(union) = node.parent().and_then(TsUnionType::cast) else {
+                    return false;
+                };
+                if contains_null_and_undefined(&union) {
+                    return false;
+                }
+                ancestor = union.syntax().parent();
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
+fn contains_null_and_undefined(union: &TsUnionType) -> bool {
+    let mut has_null = false;
+    let mut has_undefined = false;
+    for ty in union.types().iter().flatten() {
+        collect_nullish(&ty, &mut has_null, &mut has_undefined);
+    }
+    has_null && has_undefined
+}
+
+fn collect_nullish(ty: &AnyTsType, has_null: &mut bool, has_undefined: &mut bool) {
+    match ty {
+        AnyTsType::TsNullLiteralType(_) => *has_null = true,
+        AnyTsType::TsUndefinedType(_) => *has_undefined = true,
+        AnyTsType::TsParenthesizedType(parenthesized) => {
+            if let Ok(inner) = parenthesized.ty() {
+                collect_nullish(&inner, has_null, has_undefined);
+            }
+        }
+        AnyTsType::TsUnionType(union) => {
+            for ty in union.types().iter().flatten() {
+                collect_nullish(&ty, has_null, has_undefined);
+            }
+        }
+        _ => {}
     }
 }
 

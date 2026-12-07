@@ -1,3 +1,4 @@
+/* should generate diagnostics */
 let a: String;
 
 let e: Object;
@@ -43,3 +44,17 @@ const curly1: {
 } = 1;
 
 const curly2: {} = { a: 'string' };
+
+type NotNullishUnion = {} | null;
+
+type NotUndefinedUnion = {} | undefined;
+
+type NullishUnion = {} | null | undefined;
+
+function nullishConstraint<T extends {} | null | undefined>(_: T) {}
+
+function parenthesizedNullishConstraint<T extends {} | (null) | undefined>(_: T) {}
+
+function nestedNullishConstraint<T extends {} | (null | undefined)>(_: T) {}
+
+function parenthesizedObjectNullishConstraint<T extends ({} | null) | undefined>(_: T) {}
