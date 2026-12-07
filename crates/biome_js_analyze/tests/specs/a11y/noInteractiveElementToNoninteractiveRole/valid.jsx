@@ -283,3 +283,10 @@
 	<my-element role="listitem" />
 	<custom-card role="button" />
 </>;
+/* SVG elements without an implicit role are non-interactive */
+<svg>
+	<g role="application" onClick={() => {}} />
+	<path role="img" />
+	<rect role="listitem" />
+	<circle role="tooltip" />
+</svg>;

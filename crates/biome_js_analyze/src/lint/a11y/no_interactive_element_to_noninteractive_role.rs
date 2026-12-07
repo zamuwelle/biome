@@ -88,7 +88,19 @@ impl Rule for NoInteractiveElementToNoninteractiveRole {
             return None;
         }
 
-        if !ctx.aria_roles().is_not_interactive_element(node)
+        let aria_roles = ctx.aria_roles();
+        // Elements without an implicit role, such as most SVG descendants, are
+        // not inherently interactive. `input` and `summary` are interactive
+        // even though this crate does not resolve an implicit role for them.
+        let is_interactive = if aria_roles.get_implicit_role(node).is_none()
+            && !matches!(element_name, "input" | "summary")
+        {
+            false
+        } else {
+            !aria_roles.is_not_interactive_element(node)
+        };
+
+        if is_interactive
             && AriaRole::from_roles(role_attribute_value)
                 .is_some_and(|role| role.is_non_interactive())
         {
