@@ -771,7 +771,23 @@ fn test_resolve_type_definitions() {
 
     assert_eq!(
         resolve("untyped-main", &base_dir, &fs, &options),
-        Err(ResolveError::DirectoryWithoutDefault)
+        Ok(Utf8PathBuf::from(format!(
+            "{base_dir}/node_modules/untyped-main/dist/index.js"
+        )))
+    );
+
+    assert_eq!(
+        resolve("untyped-main-extensionless", &base_dir, &fs, &options),
+        Ok(Utf8PathBuf::from(format!(
+            "{base_dir}/node_modules/untyped-main-extensionless/dist/index.js"
+        )))
+    );
+
+    assert_eq!(
+        resolve("untyped-main-directory", &base_dir, &fs, &options),
+        Ok(Utf8PathBuf::from(format!(
+            "{base_dir}/node_modules/untyped-main-directory/dist/index.js"
+        )))
     );
 
     assert_eq!(

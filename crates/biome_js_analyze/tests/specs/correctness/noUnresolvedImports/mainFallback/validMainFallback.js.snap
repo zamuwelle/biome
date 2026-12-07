@@ -1,0 +1,12 @@
+---
+source: crates/biome_js_analyze/tests/spec_tests.rs
+expression: validMainFallback.js
+---
+# Input
+```js
+/* should not generate diagnostics */
+import plugin from "untyped-main";
+
+plugin();
+
+```

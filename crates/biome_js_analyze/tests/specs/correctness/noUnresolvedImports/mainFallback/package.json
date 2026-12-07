@@ -1,0 +1,7 @@
+{
+  "name": "main-fallback",
+  "type": "module",
+  "dependencies": {
+    "untyped-main": "1.0.0"
+  }
+}

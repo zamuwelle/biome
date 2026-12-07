@@ -943,14 +943,12 @@ fn resolve_package_path(
                 }
 
                 if let Some(target) = &package_json.main {
-                    let options = options.without_extensions_or_manifests();
-                    // In type-resolution mode, `main` is only useful if it
-                    // points at TypeScript source or lets us discover a
-                    // declaration file. Avoid returning untyped runtime
-                    // JavaScript when no type entrypoint exists.
-                    match resolve_relative_path(target, &package_path, fs, &options) {
-                        Ok(path) if is_type_resolution_path(&path) => return Ok(path),
-                        Ok(_) | Err(ResolveError::NotFound) => { /* fall through */ }
+                    // Without a `types` entry, fall back to `main`, even when
+                    // it points at untyped runtime JavaScript. A declaration
+                    // file next to the main file is still preferred.
+                    match resolve_relative_path(target, &package_path, fs, options) {
+                        Ok(path) => return Ok(path),
+                        Err(ResolveError::NotFound) => { /* fall through */ }
                         Err(error) => return Err(error),
                     }
                 }
@@ -1009,12 +1007,6 @@ fn definition_extension_for_js_extension(extension: &str) -> Option<&'static str
         "mjs" => Some("d.mts"),
         _ => None,
     }
-}
-
-fn is_type_resolution_path(path: &Utf8Path) -> bool {
-    // `Utf8Path::extension()` returns the substring after the last dot, so
-    // declaration files such as `index.d.ts` match through `ts`.
-    matches!(path.extension(), Some("ts" | "tsx" | "cts" | "mts"))
 }
 
 pub fn is_relative_specifier(specifier: &str) -> bool {
@@ -1283,9 +1275,8 @@ pub struct ResolveOptions<'a> {
     /// - If no `"types"` export is found in a package, the `package.json`'s
     ///   `types` field  is used as a fallback.
     /// - If the `package.json`'s `types` field is not configured, the `main`
-    ///   field is used as a fallback only when it resolves to TypeScript source
-    ///   or a declaration file. Untyped runtime JavaScript is intentionally
-    ///   rejected.
+    ///   field is used as a fallback. A declaration file next to the file it
+    ///   points to is preferred.
     /// - Directories configured in [`Self::type_roots`] will be checked before
     ///   looking for dependencies in `node_modules/`.
     /// - For any import to a **JavaScript** file where an explicit extension is
