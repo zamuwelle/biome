@@ -6,8 +6,9 @@ use biome_console::markup;
 use biome_diagnostics::Severity;
 use biome_js_factory::make;
 use biome_js_syntax::{
-    AnyJsStatement, AnyJsSwitchClause, JsBlockStatement, JsLabeledStatement, JsStatementList,
-    JsSyntaxKind, JsVariableStatement,
+    AnyJsClass, AnyJsStatement, AnyJsSwitchClause, JsBlockStatement, JsDirectiveList,
+    JsFunctionBody, JsLabeledStatement, JsScript, JsStatementList, JsSyntaxKind,
+    JsVariableStatement,
 };
 use biome_languages::JsFileSource;
 use biome_rowan::{AstNode, AstNodeList, BatchMutationExt};
@@ -85,10 +86,12 @@ impl Rule for NoUselessLoneBlockStatements {
             return Some(());
         }
 
+        let is_strict = is_in_strict_mode(block, file_source);
+
         if block
             .statements()
             .iter()
-            .any(|statement| statement_has_block_level_declaration(&statement, file_source))
+            .any(|statement| statement_has_block_level_declaration(&statement, is_strict))
         {
             return None;
         }
@@ -147,14 +150,36 @@ impl Rule for NoUselessLoneBlockStatements {
 
 fn statement_has_block_level_declaration(
     statement: &AnyJsStatement,
-    file_source: &JsFileSource,
+    is_strict: bool,
 ) -> bool {
     match statement {
         AnyJsStatement::JsVariableStatement(variable) => is_not_var_declaration(variable),
-        AnyJsStatement::JsFunctionDeclaration(_) => file_source.is_module(),
+        AnyJsStatement::JsFunctionDeclaration(_) => is_strict,
         AnyJsStatement::JsClassDeclaration(_) => true,
         _ => false,
     }
+}
+
+fn is_in_strict_mode(block: &JsBlockStatement, file_source: &JsFileSource) -> bool {
+    if file_source.is_module() {
+        return true;
+    }
+
+    block.syntax().ancestors().skip(1).any(|node| {
+        AnyJsClass::can_cast(node.kind())
+            || JsFunctionBody::cast_ref(&node)
+                .is_some_and(|body| has_use_strict_directive(&body.directives()))
+            || JsScript::cast_ref(&node)
+                .is_some_and(|script| has_use_strict_directive(&script.directives()))
+    })
+}
+
+fn has_use_strict_directive(directives: &JsDirectiveList) -> bool {
+    directives.iter().any(|directive| {
+        directive
+            .inner_string_text()
+            .is_ok_and(|text| text == "use strict")
+    })
 }
 
 fn in_control_structure(block: &JsBlockStatement) -> bool {

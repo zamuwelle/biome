@@ -102,3 +102,28 @@ function withCommentedCode() {
         // return x + y;
     }
 }
+
+// A block containing a function declaration is not redundant in a strict function.
+function withUseStrict() {
+ "use strict";
+ {
+  function scopedFunction() {}
+ }
+ return typeof scopedFunction;
+}
+
+// A class body is always in strict mode.
+class ClassWithBlockScopedFunction {
+ method() {
+  {
+   function scopedFunction() {}
+  }
+  return typeof scopedFunction;
+ }
+
+ static {
+  {
+   function scopedFunction() {}
+  }
+ }
+}
